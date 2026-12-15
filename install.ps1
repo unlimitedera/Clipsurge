@@ -121,6 +121,30 @@ if (-not (Find-Ffmpeg)) {
 } else { Info "ffmpeg is ready" }
 
 # ---------- 4. Python environment ----------
+# ---------- Microsoft Visual C++ runtime ----------
+# The speech, picture and AI libraries need it. A fresh Windows often lacks it, and then they fail to load with
+# "DLL load failed" at the very end of the install.
+$sys32 = Join-Path $env:SystemRoot "System32"
+if (-not ((Test-Path (Join-Path $sys32 "msvcp140.dll")) -and (Test-Path (Join-Path $sys32 "vcruntime140_1.dll")))) {
+  Step "Installing the Microsoft Visual C++ runtime (needed by the speech and video libraries)"
+  $ok = $false
+  if (Have "winget") {
+    try { winget install -e --id Microsoft.VCRedist.2015+.x64 --silent --accept-package-agreements --accept-source-agreements | Out-Null; $ok = $true } catch {}
+  }
+  if (-not $ok -or -not (Test-Path (Join-Path $sys32 "msvcp140.dll"))) {
+    $vc = Join-Path $env:TEMP "vc_redist.x64.exe"
+    try {
+      Invoke-WebRequest "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile $vc -UseBasicParsing
+      $sig = Get-AuthenticodeSignature $vc
+      if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") { Remove-Item $vc -Force; Fail "The Visual C++ runtime download is not signed by Microsoft, so it was deleted and not used." }
+      Info "Windows asks for permission to install it"
+      Start-Process $vc -ArgumentList "/install", "/quiet", "/norestart" -Verb RunAs -Wait
+    } catch { Info "Could not install it automatically. If Clipsurge does not load below, install it from https://aka.ms/vs/17/release/vc_redist.x64.exe" }
+    Remove-Item $vc -Force -ErrorAction SilentlyContinue
+  }
+  if (Test-Path (Join-Path $sys32 "msvcp140.dll")) { Info "Visual C++ runtime is ready" }
+}
+
 Step "Setting up the Python environment (this takes a few minutes the first time)"
 $venv = Join-Path $Dir ".venv"
 if (-not (Test-Path (Join-Path $venv "Scripts\python.exe"))) { & $py -m venv $venv; if ($LASTEXITCODE) { Fail "Could not create the Python environment." } }
@@ -145,8 +169,22 @@ if ($gpu) {
 # ---------- 5. Check it starts ----------
 Step "Checking the install"
 Push-Location $Dir
-try { $check = & $vpy -c "import clipsurge.server, cv2, faster_whisper, yt_dlp; print('ok')" 2>&1 } finally { Pop-Location }
-if (($check | Select-Object -Last 1) -ne "ok") { Write-Host ($check | Out-String); Fail "Clipsurge did not load. Please send the text above in a GitHub issue." }
+# Windows PowerShell 5.1 turns the first line a program writes to its error output into a stopping error when
+# $ErrorActionPreference is "Stop", so a Python error showed only "Traceback (most recent call last):". Read it all.
+$old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+try { $check = @(& $vpy -c "import clipsurge.server, cv2, faster_whisper, yt_dlp; print('ok')" 2>&1 | ForEach-Object { "$_" }) }
+finally { $ErrorActionPreference = $old; Pop-Location }
+if (($check | Select-Object -Last 1) -ne "ok") {
+  $log = Join-Path $Dir "install-error.txt"
+  $text = ($check -join "`n")
+  try { Set-Content -Path $log -Value ("Clipsurge install check failed`n" + (Get-Date -Format s) + "`nWindows " + [Environment]::OSVersion.Version + "`n`n" + $text) -Encoding UTF8 } catch {}
+  Write-Host $text
+  $last = ($check | Where-Object { $_ -match "\S" } | Select-Object -Last 1)
+  if ($text -match "DLL load failed|_pybind11|ImportError: DLL") {
+    Fail "Clipsurge did not load: $last`n    This usually means the Microsoft Visual C++ runtime is missing. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe, restart the computer, then run the install command again.`n    The full error is saved in $log."
+  }
+  Fail "Clipsurge did not load: $last`n    The full error is above and saved in $log. Please attach that file to a GitHub issue."
+}
 Info "Everything loads"
 
 # ---------- 6. Shortcuts ----------

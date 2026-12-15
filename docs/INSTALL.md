@@ -72,6 +72,7 @@ Run the same command again to update. Your projects, settings and keys in `data`
 | Python 3.11 | Uses the one you have, or installs it for your user only (through winget, or from python.org). Other Python versions are left alone. |
 | Clipsurge files | Downloads this repository from GitHub into `%LOCALAPPDATA%\Clipsurge`. |
 | ffmpeg | Uses yours, or downloads a portable copy into `Clipsurge\tools`. |
+| Visual C++ runtime | Microsoft's runtime that the speech and video libraries need. Installed only if it is missing (through winget, or Microsoft's download after its signature is checked; Windows asks for permission). |
 | Python packages | Creates a private environment in `Clipsurge\.venv` and installs everything into it. Nothing is installed system wide. |
 | GPU libraries | If an NVIDIA card is found, installs the CUDA libraries that make speech to text fast. |
 | Check | Starts Clipsurge's code once to make sure it loads. |
@@ -161,6 +162,10 @@ Back up `data` and `secrets` if you want to keep your work. Both hold keys and s
 ## Troubleshooting
 
 **"Install stopped: Could not download from GitHub"**: check your connection, VPN or firewall, then run the command again.
+
+**"Install stopped: Clipsurge did not load"** (or only "Traceback (most recent call last):" in older versions): the last check found a library that does not load. The full error is saved in `%LOCALAPPDATA%\Clipsurge\install-error.txt`.
+- If it mentions **DLL load failed**, install the [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe), restart the computer and run the install command again.
+- Otherwise, open an issue and attach `install-error.txt`.
 
 **A package fails to install**: run the command again (it continues where it stopped). If it keeps failing, open an issue and paste the red text.
 
